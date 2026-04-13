@@ -1,0 +1,26 @@
+# Sign Language Recognition System
+# Python 3.9+ required
+
+# Computer Vision & ML Core
+opencv-python>=4.8.0
+mediapipe>=0.10.30
+scikit-learn>=1.3.0
+numpy>=1.24.0
+flask>=2.3.0
+# Optional: For GPU acceleration (uncomment if using CUDA)
+# torch==2.1.0
+# torchvision==0.16.0
+# tensorflow==2.13.0
+
+# Optional: For enhanced audio support
+# pygame==2.1.3
+# soundfile==0.12.1
+
+# Development & Testing
+pytest
+black
+flake8
+
+# Production Deployment
+# onnx==1.14.1
+# onnxruntime==1.16.3

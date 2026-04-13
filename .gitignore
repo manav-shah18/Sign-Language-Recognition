@@ -1,0 +1,26 @@
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Model files (too large for GitHub)
+hand_landmarker.task
+
+# Saved sentences
+sentence_*.txt
+
+# Models folder
+models/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# VS Code
+.vscode/

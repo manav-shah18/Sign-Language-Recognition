@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>SIGNAI — Real-Time Sign Language Recognition</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"/>
+<style>
+/* ═══════════════════════════════════════════════
+   RESET & ROOT
+═══════════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #050608;
+  --surface: #0c0d10;
+  --panel: #111318;
+  --border: rgba(255,255,255,0.06);
+  --accent: #00ff88;
+  --accent2: #7c3aed;
+  --accent3: #f97316;
+  --text: #e8eaf0;
+  --muted: #5a5f72;
+  --danger: #ff3b5c;
+  --font-display: 'Syne', sans-serif;
+  --font-mono: 'Space Mono', monospace;
+  --glow: 0 0 40px rgba(0,255,136,0.25);
+  --glow-sm: 0 0 16px rgba(0,255,136,0.2);
+}
+
+html { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  height: 100%;
+  overflow: hidden;
+  cursor: none;
+}
+
+/* ═══════════════════════════════════════════════
+   CUSTOM CURSOR
+═══════════════════════════════════════════════ */
+#cursor {
+  position: fixed; width: 12px; height: 12px;
+  background: var(--accent); border-radius: 50%;
+  pointer-events: none; z-index: 9999;
+  transform: translate(-50%,-50%);
+  transition: transform 0.1s, width 0.2s, height 0.2s, opacity 0.2s;
+  mix-blend-mode: screen;
+}
+#cursor-ring {
+  position: fixed; width: 40px; height: 40px;
+  border: 1.5px solid rgba(0,255,136,0.4);
+  border-radius: 50%; pointer-events: none; z-index: 9998;
+  transform: translate(-50%,-50%);
+  transition: transform 0.18s cubic-bezier(.17,.67,.35,1.1),
+              width 0.25s, height 0.25s, border-color 0.25s;
+}
+body:has(.btn:hover) #cursor { width: 6px; height: 6px; }
+body:has(.btn:hover) #cursor-ring { width: 52px; height: 52px; border-color: var(--accent); }
+
+/* ═══════════════════════════════════════════════
+   NOISE OVERLAY
+═══════════════════════════════════════════════ */
+body::before {
+  content: '';
+  position: fixed; inset: 0; z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  opacity: 0.025; pointer-events: none;
+}
+
+/* ═══════════════════════════════════════════════
+   GRID BACKGROUND
+═══════════════════════════════════════════════ */
+body::after {
+  content: '';
+  position: fixed; inset: 0; z-index: 0;
+  background-image:
+    linear-gradient(rgba(0,255,136,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,255,136,0.03) 1px, transparent 1px);
+  background-size: 60px 60px;
+  pointer-events: none;
+  animation: gridShift 20s linear infinite;
+}
+@keyframes gridShift {
+  0%   { transform: translateY(0); }
+  100% { transform: translateY(60px); }
+}
+
+/* ═══════════════════════════════════════════════
+   LAYOUT
+═══════════════════════════════════════════════ */
+#app {
+  position: relative; z-index: 1;
+  height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: 1fr 340px;
+  grid-template-areas:
+    "header header"
+    "main   sidebar"
+    "footer footer";
+  gap: 0;
+  padding: 16px;
+  gap: 12px;
+}
+
+/* ═══════════════════════════════════════════════
+   HEADER
+═══════════════════════════════════════════════ */
+header {
+  grid-area: header;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4px;
+}
+
+.logo {
+  display: flex; align-items: center; gap: 16px;
+}
+.logo-mark {
+  width: 42px; height: 42px;
+  border: 2px solid var(--accent);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-display);
+  font-size: 18px; font-weight: 800;
+  color: var(--accent);
+  position: relative;
+  box-shadow: var(--glow-sm), inset 0 0 20px rgba(0,255,136,0.1);
+  animation: borderPulse 3s ease-in-out infinite;
+}
+@keyframes borderPulse {
+  0%,100% { box-shadow: var(--glow-sm), inset 0 0 20px rgba(0,255,136,0.1); }
+  50%     { box-shadow: var(--glow),    inset 0 0 30px rgba(0,255,136,0.2); }
+}
+.logo-mark::before {
+  content: ''; position: absolute;
+  inset: -6px; border: 1px solid rgba(0,255,136,0.15);
+  animation: rotate 8s linear infinite;
+}
+@keyframes rotate { to { transform: rotate(360deg); } }
+
+.logo-text {
+  font-family: var(--font-display);
+  font-weight: 800; font-size: 22px;
+  letter-spacing: 0.08em;
+}
+.logo-text span { color: var(--accent); }
+.logo-sub {
+  font-size: 10px; color: var(--muted);
+  letter-spacing: 0.2em; text-transform: uppercase;
+  display: block; margin-top: 1px;
+}
+
+.header-right {
+  display: flex; align-items: center; gap: 20px;
+}
+.status-pill {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  font-size: 11px; letter-spacing: 0.15em;
+  text-transform: uppercase; color: var(--muted);
+  transition: all 0.3s;
+}
+.status-pill.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: var(--glow-sm);
+}
+.status-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--muted);
+}
+.status-pill.active .status-dot {
+  background: var(--accent);
+  animation: blink 1.2s ease-in-out infinite;
+}
+@keyframes blink {
+  0%,100% { opacity: 1; } 50% { opacity: 0.3; }
+}
+
+.fps-display {
+  font-family: var(--font-mono);
+  font-size: 12px; color: var(--muted);
+  min-width: 70px; text-align: right;
+}
+.fps-display span { color: var(--accent); font-weight: 700; }
+
+/* ═══════════════════════════════════════════════
+   MAIN — CAMERA
+═══════════════════════════════════════════════ */
+main {
+  grid-area: main;
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+
+main::before {
+  content: '';
+  position: absolute; inset: 0; z-index: 2;
+  background:
+    linear-gradient(to bottom, rgba(5,6,8,0.5) 0%, transparent 15%, transparent 85%, rgba(5,6,8,0.7) 100%),
+    linear-gradient(to right, rgba(5,6,8,0.3) 0%, transparent 10%, transparent 90%, rgba(5,6,8,0.3) 100%);
+  pointer-events: none;
+}
+
+/* Scan line effect */
+main::after {
+  content: '';
+  position: absolute; inset: 0; z-index: 3;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent, transparent 2px,
+    rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px
+  );
+  pointer-events: none; opacity: 0.5;
+}
+
+#camera-feed {
+  width: 100%; height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: saturate(0.9) contrast(1.05);
+}
+
+/* Corner brackets */
+.cam-corner {
+  position: absolute; z-index: 4;
+  width: 28px; height: 28px;
+}
+.cam-corner::before, .cam-corner::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+}
+.cam-corner::before { width: 100%; height: 2px; top: 0; }
+.cam-corner::after  { height: 100%; width: 2px; top: 0; }
+.cam-corner.tl { top: 12px; left: 12px; }
+.cam-corner.tr { top: 12px; right: 12px; transform: scaleX(-1); }
+.cam-corner.bl { bottom: 12px; left: 12px; transform: scaleY(-1); }
+.cam-corner.br { bottom: 12px; right: 12px; transform: scale(-1); }
+
+/* Center crosshair */
+.crosshair {
+  position: absolute; z-index: 4;
+  width: 60px; height: 60px;
+  left: 50%; top: 50%;
+  transform: translate(-50%,-50%);
+  pointer-events: none;
+  opacity: 0.3;
+  transition: opacity 0.3s;
+}
+.crosshair.active { opacity: 0; }
+.crosshair::before, .crosshair::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+}
+.crosshair::before { width: 100%; height: 1px; top: 50%; transform: translateY(-50%); }
+.crosshair::after  { height: 100%; width: 1px; left: 50%; transform: translateX(-50%); }
+
+/* Off state overlay */
+#cam-offline {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; background: var(--panel);
+  transition: opacity 0.4s;
+}
+#cam-offline.hidden { opacity: 0; pointer-events: none; }
+.offline-icon {
+  font-size: 48px; opacity: 0.3;
+  animation: floatY 3s ease-in-out infinite;
+}
+@keyframes floatY {
+  0%,100% { transform: translateY(0); }
+  50%     { transform: translateY(-8px); }
+}
+.offline-text {
+  font-size: 13px; color: var(--muted);
+  letter-spacing: 0.2em; text-transform: uppercase;
+}
+
+/* ═══════════════════════════════════════════════
+   SIDEBAR
+═══════════════════════════════════════════════ */
+aside {
+  grid-area: sidebar;
+  display: flex; flex-direction: column; gap: 12px;
+  overflow: hidden;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 16px;
+  position: relative;
+  overflow: hidden;
+}
+.panel::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.4;
+}
+
+.panel-label {
+  font-size: 10px; letter-spacing: 0.25em;
+  text-transform: uppercase; color: var(--muted);
+  margin-bottom: 12px;
+}
+
+/* Big Letter Display */
+#letter-panel {
+  text-align: center; padding: 20px 16px;
+}
+.letter-container {
+  position: relative; display: inline-block;
+  margin: 4px auto;
+}
+#big-letter {
+  font-family: var(--font-display);
+  font-size: 96px; font-weight: 800;
+  line-height: 1;
+  color: var(--accent);
+  text-shadow: 0 0 60px rgba(0,255,136,0.5), 0 0 120px rgba(0,255,136,0.2);
+  display: block;
+  transition: all 0.15s cubic-bezier(.34,1.56,.64,1);
+  position: relative; z-index: 1;
+}
+#big-letter.flash {
+  transform: scale(1.12);
+  filter: brightness(1.5);
+}
+#big-letter.neutral { color: var(--muted); text-shadow: none; }
+
+.letter-glow {
+  position: absolute; inset: -20px;
+  background: radial-gradient(ellipse, rgba(0,255,136,0.15), transparent 70%);
+  z-index: 0; pointer-events: none;
+  transition: opacity 0.3s;
+  opacity: 0;
+}
+.letter-glow.active { opacity: 1; }
+
+.conf-bar-wrap {
+  margin-top: 10px;
+  display: flex; align-items: center; gap: 10px;
+}
+.conf-label { font-size: 10px; color: var(--muted); letter-spacing: 0.1em; width: 32px; flex-shrink: 0; }
+.conf-bar {
+  flex: 1; height: 3px;
+  background: rgba(255,255,255,0.07);
+  position: relative; overflow: hidden;
+}
+.conf-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent2), var(--accent));
+  width: 0%;
+  transition: width 0.2s ease;
+  box-shadow: 0 0 8px var(--accent);
+}
+.conf-val {
+  font-size: 10px; color: var(--accent); font-weight: 700;
+  width: 34px; text-align: right; flex-shrink: 0;
+}
+
+/* Confirmation ring */
+.confirm-ring {
+  position: absolute; inset: -8px; border-radius: 50%;
+  border: 2px solid transparent;
+  z-index: 0;
+}
+.confirm-ring.filling {
+  border-color: var(--accent);
+  animation: fillRing 1s linear forwards;
+}
+@keyframes fillRing {
+  from { opacity: 0.3; transform: scale(0.9) rotate(0deg); }
+  to   { opacity: 1;   transform: scale(1.05) rotate(360deg); }
+}
+
+/* ─── Sentence Panel ─── */
+#sentence-display {
+  font-family: var(--font-display);
+  font-size: 18px; font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.05em;
+  min-height: 54px;
+  word-break: break-word;
+  line-height: 1.5;
+  position: relative;
+}
+.cursor-blink {
+  display: inline-block;
+  width: 2px; height: 1.1em;
+  background: var(--accent);
+  vertical-align: text-bottom;
+  margin-left: 2px;
+  animation: cursorBlink 1s step-end infinite;
+}
+@keyframes cursorBlink { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
+
+.sentence-meta {
+  display: flex; justify-content: space-between;
+  margin-top: 8px;
+}
+.char-count { font-size: 10px; color: var(--muted); }
+
+/* ─── History Panel ─── */
+#history-list {
+  display: flex; flex-direction: column; gap: 4px;
+  max-height: 110px; overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+.history-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 5px 8px;
+  background: rgba(255,255,255,0.03);
+  font-size: 11px;
+  animation: slideIn 0.2s ease;
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(10px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.history-letter {
+  font-family: var(--font-display);
+  font-weight: 800; font-size: 14px;
+  color: var(--accent); width: 20px;
+}
+.history-time { color: var(--muted); margin-left: auto; font-size: 10px; }
+
+/* ─── Controls ─── */
+.controls-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: none;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  transition: all 0.2s;
+  position: relative; overflow: hidden;
+}
+.btn::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: var(--accent);
+  transform: translateY(100%);
+  transition: transform 0.25s cubic-bezier(.22,1,.36,1);
+  opacity: 0.08;
+}
+.btn:hover::before { transform: translateY(0); }
+.btn:hover { border-color: rgba(0,255,136,0.4); color: var(--accent); }
+.btn:active { transform: scale(0.96); }
+
+.btn.primary {
+  grid-column: span 2;
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: var(--glow-sm);
+  padding: 13px;
+  font-size: 12px;
+}
+.btn.primary:hover { box-shadow: var(--glow); }
+.btn.primary.stop {
+  border-color: var(--danger);
+  color: var(--danger);
+  box-shadow: 0 0 16px rgba(255,59,92,0.2);
+}
+.btn.primary.stop:hover { box-shadow: 0 0 30px rgba(255,59,92,0.35); }
+
+.btn-icon { font-size: 14px; }
+
+/* ═══════════════════════════════════════════════
+   FOOTER
+═══════════════════════════════════════════════ */
+footer {
+  grid-area: footer;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4px;
+}
+.footer-left { font-size: 10px; color: var(--muted); letter-spacing: 0.12em; }
+.footer-left span { color: var(--accent); }
+
+.kbd-hints {
+  display: flex; gap: 14px;
+}
+.kbd-hint {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 10px; color: var(--muted); letter-spacing: 0.08em;
+}
+kbd {
+  background: rgba(255,255,255,0.07);
+  border: 1px solid var(--border);
+  padding: 2px 6px;
+  font-family: var(--font-mono); font-size: 10px;
+  color: var(--text);
+}
+
+/* ═══════════════════════════════════════════════
+   TOAST
+═══════════════════════════════════════════════ */
+#toast {
+  position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%) translateY(20px);
+  background: var(--panel); border: 1px solid var(--accent);
+  padding: 10px 20px; font-size: 12px; color: var(--accent);
+  letter-spacing: 0.12em; opacity: 0; transition: all 0.3s;
+  z-index: 100; pointer-events: none;
+  box-shadow: var(--glow-sm);
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ═══════════════════════════════════════════════
+   LETTER BURST ANIMATION
+═══════════════════════════════════════════════ */
+.burst {
+  position: fixed; pointer-events: none; z-index: 200;
+  font-family: var(--font-display); font-weight: 800;
+  font-size: 28px; color: var(--accent);
+  animation: burstAnim 0.6s ease-out forwards;
+}
+@keyframes burstAnim {
+  0%   { opacity: 1; transform: translate(-50%,-50%) scale(0.5); }
+  40%  { opacity: 1; transform: translate(-50%,-50%) scale(1.3); }
+  100% { opacity: 0; transform: translate(-50%,-120%) scale(0.8); }
+}
+
+/* ═══════════════════════════════════════════════
+   MEDIA — smaller screens
+═══════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  #app {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr auto auto;
+    grid-template-areas: "header" "main" "sidebar" "footer";
+    overflow-y: auto; height: auto;
+  }
+  aside { flex-direction: row; flex-wrap: wrap; overflow: visible; }
+  .panel { flex: 1; min-width: 160px; }
+  body { overflow: auto; }
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- Custom cursor -->
+<div id="cursor"></div>
+<div id="cursor-ring"></div>
+
+<div id="app">
+
+  <!-- ── HEADER ── -->
+  <header>
+    <div class="logo">
+      <div class="logo-mark">S</div>
+      <div>
+        <div class="logo-text">SIGN<span>AI</span></div>
+        <span class="logo-sub">Real-Time ASL Recognition</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="fps-display">FPS <span id="fps-val">—</span></div>
+      <div class="status-pill" id="status-pill">
+        <div class="status-dot"></div>
+        <span id="status-text">OFFLINE</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── MAIN CAMERA ── -->
+  <main>
+    <div class="cam-corner tl"></div>
+    <div class="cam-corner tr"></div>
+    <div class="cam-corner bl"></div>
+    <div class="cam-corner br"></div>
+    <div class="crosshair" id="crosshair"></div>
+
+    <div id="cam-offline">
+      <div class="offline-icon">✋</div>
+      <div class="offline-text">Camera Inactive</div>
+    </div>
+
+    <img id="camera-feed" src="" alt="Camera feed" style="display:none"/>
+  </main>
+
+  <!-- ── SIDEBAR ── -->
+  <aside>
+
+    <!-- Letter Panel -->
+    <div class="panel" id="letter-panel">
+      <div class="panel-label">Detected Sign</div>
+      <div class="letter-container">
+        <div class="confirm-ring" id="confirm-ring"></div>
+        <div class="letter-glow" id="letter-glow"></div>
+        <span id="big-letter" class="neutral">—</span>
+      </div>
+      <div class="conf-bar-wrap">
+        <div class="conf-label">CONF</div>
+        <div class="conf-bar"><div class="conf-bar-fill" id="conf-fill"></div></div>
+        <div class="conf-val" id="conf-val">0.00</div>
+      </div>
+    </div>
+
+    <!-- Sentence Panel -->
+    <div class="panel">
+      <div class="panel-label">Current Sentence</div>
+      <div id="sentence-display">
+        <span id="sentence-text"></span><span class="cursor-blink"></span>
+      </div>
+      <div class="sentence-meta">
+        <span class="char-count">chars: <span id="char-count">0</span></span>
+      </div>
+    </div>
+
+    <!-- History Panel -->
+    <div class="panel">
+      <div class="panel-label">Letter History</div>
+      <div id="history-list">
+        <div style="font-size:11px;color:var(--muted);padding:4px;">No letters yet...</div>
+      </div>
+    </div>
+
+    <!-- Controls Panel -->
+    <div class="panel">
+      <div class="panel-label">Controls</div>
+      <div class="controls-grid">
+        <button class="btn primary" id="btn-start" onclick="startCamera()">
+          <span class="btn-icon">◉</span> START
+        </button>
+        <button class="btn" onclick="addSpace()">
+          <span class="btn-icon">⎵</span> SPACE
+        </button>
+        <button class="btn" onclick="deleteChar()">
+          <span class="btn-icon">⌫</span> DELETE
+        </button>
+        <button class="btn" onclick="clearSentence()">
+          <span class="btn-icon">✕</span> CLEAR
+        </button>
+        <button class="btn" onclick="saveSentence()" style="grid-column:span 2">
+          <span class="btn-icon">↓</span> SAVE TXT
+        </button>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ── FOOTER ── -->
+  <footer>
+    <div class="footer-left">
+      SIGNAI v1.0 · <span>MediaPipe</span> + <span>RandomForest</span>
+    </div>
+    <div class="kbd-hints">
+      <div class="kbd-hint"><kbd>S</kbd> Start/Stop</div>
+      <div class="kbd-hint"><kbd>C</kbd> Clear</div>
+      <div class="kbd-hint"><kbd>Space</kbd> Space</div>
+      <div class="kbd-hint"><kbd>⌫</kbd> Delete</div>
+    </div>
+  </footer>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ═════════════════════════════════════════════
+//  CURSOR
+// ═════════════════════════════════════════════
+const cursor = document.getElementById('cursor');
+const cursorRing = document.getElementById('cursor-ring');
+let mx = 0, my = 0;
+document.addEventListener('mousemove', e => {
+  mx = e.clientX; my = e.clientY;
+  cursor.style.left = mx + 'px';
+  cursor.style.top  = my + 'px';
+  setTimeout(() => {
+    cursorRing.style.left = mx + 'px';
+    cursorRing.style.top  = my + 'px';
+  }, 80);
+});
+
+// ═════════════════════════════════════════════
+//  STATE
+// ═════════════════════════════════════════════
+let running = false;
+let lastSentence = '';
+let lastLetter = '—';
+let lastHistory = [];
+let pollInterval = null;
+
+// ═════════════════════════════════════════════
+//  API
+// ═════════════════════════════════════════════
+async function api(endpoint, method = 'GET') {
+  try {
+    const res = await fetch(endpoint, { method });
+    return await res.json();
+  } catch(e) {
+    return null;
+  }
+}
+
+// ═════════════════════════════════════════════
+//  POLLING
+// ═════════════════════════════════════════════
+async function poll() {
+  const data = await api('/api/status');
+  if (!data) return;
+
+  // Status pill
+  const pill = document.getElementById('status-pill');
+  const statusText = document.getElementById('status-text');
+  if (data.running) {
+    pill.classList.add('active');
+    statusText.textContent = data.is_hand_detected ? 'HAND DETECTED' : 'SCANNING';
+  } else {
+    pill.classList.remove('active');
+    statusText.textContent = 'OFFLINE';
+  }
+
+  // FPS
+  document.getElementById('fps-val').textContent = data.fps || '—';
+
+  // Letter
+  const letter = data.current_letter || '—';
+  const bigLetter = document.getElementById('big-letter');
+  const letterGlow = document.getElementById('letter-glow');
+  const confirmRing = document.getElementById('confirm-ring');
+
+  if (letter !== lastLetter) {
+    bigLetter.classList.add('flash');
+    setTimeout(() => bigLetter.classList.remove('flash'), 150);
+    if (letter !== '—' && letter !== '-') {
+      spawnBurst(letter);
+    }
+  }
+  lastLetter = letter;
+  bigLetter.textContent = (letter === '-' || letter === '—') ? '—' : letter;
+  bigLetter.className = (letter === '-' || letter === '—') ? 'neutral' : '';
+  letterGlow.className = 'letter-glow' + ((letter !== '—' && letter !== '-') ? ' active' : '');
+
+  // Confirm ring
+  if (data.is_confirmed && letter !== '—' && letter !== '-') {
+    confirmRing.className = 'confirm-ring filling';
+  } else {
+    confirmRing.className = 'confirm-ring';
+  }
+
+  // Crosshair
+  document.getElementById('crosshair').className =
+    'crosshair' + (data.is_hand_detected ? ' active' : '');
+
+  // Confidence
+  const conf = data.confidence || 0;
+  document.getElementById('conf-fill').style.width = (conf * 100) + '%';
+  document.getElementById('conf-val').textContent = conf.toFixed(2);
+
+  // Sentence
+  if (data.sentence !== lastSentence) {
+    lastSentence = data.sentence;
+    document.getElementById('sentence-text').textContent = data.sentence;
+    document.getElementById('char-count').textContent = data.sentence.length;
+  }
+
+  // History
+  if (data.history && JSON.stringify(data.history) !== JSON.stringify(lastHistory)) {
+    lastHistory = data.history;
+    renderHistory(data.history);
+  }
+}
+
+function renderHistory(history) {
+  const el = document.getElementById('history-list');
+  if (!history.length) {
+    el.innerHTML = '<div style="font-size:11px;color:var(--muted);padding:4px;">No letters yet...</div>';
+    return;
+  }
+  el.innerHTML = [...history].reverse().map(h => `
+    <div class="history-item">
+      <span class="history-letter">${h.letter}</span>
+      <span style="color:var(--muted);font-size:11px;">${h.letter === 'SPACE' ? '· space ·' : h.letter === 'DELETE' ? '⌫ delete' : ''}</span>
+      <span class="history-time">${h.time}</span>
+    </div>
+  `).join('');
+}
+
+// ═════════════════════════════════════════════
+//  BURST PARTICLE
+// ═════════════════════════════════════════════
+function spawnBurst(letter) {
+  const el = document.createElement('div');
+  el.className = 'burst';
+  el.textContent = letter;
+  // position near big-letter
+  const rect = document.getElementById('big-letter').getBoundingClientRect();
+  el.style.left = (rect.left + rect.width/2) + 'px';
+  el.style.top  = (rect.top  + rect.height/2) + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 700);
+}
+
+// ═════════════════════════════════════════════
+//  CONTROLS
+// ═════════════════════════════════════════════
+async function startCamera() {
+  const btn = document.getElementById('btn-start');
+  if (!running) {
+    const res = await api('/api/start', 'POST');
+    if (res && res.ok) {
+      running = true;
+      btn.innerHTML = '<span class="btn-icon">◼</span> STOP';
+      btn.classList.add('stop');
+      document.getElementById('camera-feed').src = '/video_feed';
+      document.getElementById('camera-feed').style.display = 'block';
+      document.getElementById('cam-offline').classList.add('hidden');
+      pollInterval = setInterval(poll, 80);
+      toast('Camera started');
+    } else {
+      toast('Error: ' + (res?.error || 'Cannot start'));
+    }
+  } else {
+    await api('/api/stop', 'POST');
+    running = false;
+    btn.innerHTML = '<span class="btn-icon">◉</span> START';
+    btn.classList.remove('stop');
+    document.getElementById('camera-feed').src = '';
+    document.getElementById('camera-feed').style.display = 'none';
+    document.getElementById('cam-offline').classList.remove('hidden');
+    clearInterval(pollInterval);
+    document.getElementById('status-pill').classList.remove('active');
+    document.getElementById('status-text').textContent = 'OFFLINE';
+    document.getElementById('fps-val').textContent = '—';
+    document.getElementById('big-letter').textContent = '—';
+    document.getElementById('big-letter').className = 'neutral';
+    toast('Camera stopped');
+  }
+}
+
+async function clearSentence() {
+  await api('/api/clear', 'POST');
+  lastSentence = '';
+  document.getElementById('sentence-text').textContent = '';
+  document.getElementById('char-count').textContent = '0';
+  document.getElementById('history-list').innerHTML =
+    '<div style="font-size:11px;color:var(--muted);padding:4px;">No letters yet...</div>';
+  toast('Sentence cleared');
+}
+
+async function saveSentence() {
+  const res = await api('/api/save', 'POST');
+  if (res?.ok) toast('Saved → ' + res.file);
+}
+
+async function addSpace() {
+  const res = await api('/api/space', 'POST');
+  if (res?.ok) {
+    lastSentence = res.sentence;
+    document.getElementById('sentence-text').textContent = res.sentence;
+    document.getElementById('char-count').textContent = res.sentence.length;
+  }
+}
+
+async function deleteChar() {
+  const res = await api('/api/delete', 'POST');
+  if (res?.ok) {
+    lastSentence = res.sentence;
+    document.getElementById('sentence-text').textContent = res.sentence;
+    document.getElementById('char-count').textContent = res.sentence.length;
+  }
+}
+
+// ═════════════════════════════════════════════
+//  TOAST
+// ═════════════════════════════════════════════
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ═════════════════════════════════════════════
+//  KEYBOARD
+// ═════════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  if (e.code === 'KeyS' && !e.ctrlKey) startCamera();
+  if (e.code === 'KeyC') clearSentence();
+  if (e.code === 'Space') { e.preventDefault(); addSpace(); }
+  if (e.code === 'Backspace') deleteChar();
+});
+
+// ═════════════════════════════════════════════
+//  INIT — check if server already running
+// ═════════════════════════════════════════════
+(async () => {
+  const data = await api('/api/status');
+  if (data?.running) {
+    running = true;
+    document.getElementById('btn-start').innerHTML = '<span class="btn-icon">◼</span> STOP';
+    document.getElementById('btn-start').classList.add('stop');
+    document.getElementById('camera-feed').src = '/video_feed';
+    document.getElementById('camera-feed').style.display = 'block';
+    document.getElementById('cam-offline').classList.add('hidden');
+    pollInterval = setInterval(poll, 80);
+  }
+})();
+</script>
+</body>
+</html>
